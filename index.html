@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sanft fahren</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sanft">
+<meta name="theme-color" content="#0f1416">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#0f1416;--card:#182023;--line:#2a3539;--ink:#eef3f2;--dim:#93a3a6;--water:#3cc6c0;--ok:#4cc38a;--warn:#f2c14e;--bad:#ef5b4c;--blue:#7aa7ff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1{font-size:34px;line-height:1.05;margin:18px 0 4px}h2{font-size:20px;margin:26px 0 10px}
+p{margin:6px 0}.dim{color:var(--dim)}.small{font-size:13px}
+main{max-width:720px;margin:0 auto;padding:0 16px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+button{font:inherit;font-weight:600;color:var(--ink);background:#26363a;border:0;border-radius:12px;min-height:44px;padding:10px 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+button.big{width:100%;min-height:64px;font-size:20px;background:var(--water);color:#062322}
+button.ghost{background:transparent;border:1px solid var(--line)}
+button.danger{background:#4a2421;color:#ffd9d4}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:#0f1719;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 10px;width:100%}
+label{display:block;font-size:14px;color:var(--dim);margin:10px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.seg{display:flex;gap:8px}.seg button{flex:1;background:#0f1719;border:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--water);color:#062322;border-color:var(--water)}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- START -->
+<main id="vStart">
+  <h1>Sanft fahren</h1>
+  <p class="dim">Misst, wie ruhig das Auto fährt: Abstand, Schalten, Beschleunigen, Schaukeln.</p>
+
+  <div class="card">
+    <label>Wer fährt?</label>
+    <div class="seg" id="drvSeg"></div>
+    <label for="route">Strecke (zum Vergleichen, optional)</label>
+    <input id="route" list="routeList" placeholder="z. B. Kita-Weg" autocomplete="off">
+    <datalist id="routeList"></datalist>
+    <p class="small dim" style="margin-top:12px">iPhone fest in die Halterung, Display zum Fahrer, dann starten. Der Bildschirm bleibt während der Fahrt an.</p>
+    <button class="big" id="btnStart" style="margin-top:8px">Fahrt starten</button>
+    <p class="small" id="startMsg" style="color:var(--warn)"></p>
+  </div>
+
+  <h2>Vergleich</h2>
+  <div class="card">
+    <label for="cmpRoute">Strecke</label>
+    <select id="cmpRoute"></select>
+    <div id="cmp"></div>
+  </div>
+
+  <h2>Fahrten</h2>
+  <div id="trips"></div>
+
+  <h2>Einstellungen</h2>
+  <div class="card">
+    <div class="row">
+      <div><label for="n0">Name Fahrer 1</label><input id="n0"></div>
+      <div><label for="n1">Name Fahrer 2</label><input id="n1"></div>
+    </div>
+    <div class="row">
+      <div><label for="tBrake">Bremsen ab (g)</label><input id="tBrake" type="number" step="0.01" inputmode="decimal"></div>
+      <div><label for="tAccel">Beschleunigen ab (g)</label><input id="tAccel" type="number" step="0.01" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <div><label for="tLat">Kurve ab (g)</label><input id="tLat" type="number" step="0.01" inputmode="decimal"></div>
+      <div><label for="tJerk">Ruck ab (g/s)</label><input id="tJerk" type="number" step="0.1" inputmode="decimal"></div>
+    </div>
+    <label style="display:flex;align-items:center;gap:10px;color:var(--ink);margin-top:14px"><input id="sound" type="checkbox" style="width:24px;min-height:24px"> Ton bei harten Ereignissen</label>
+    <p class="small dim" id="signInfo"></p>
+    <div class="row" style="margin-top:10px">
+      <button class="ghost" id="btnSign">Fahrtrichtung neu erkennen</button>
+      <button class="ghost" id="btnExport">Fahrten exportieren</button>
+      <button class="ghost" id="btnImport">Fahrten importieren</button>
+    </div>
+    <input type="file" id="fileImport" accept="application/json,.json" class="hidden">
+    <p class="small dim" id="ioMsg"></p>
+  </div>
+</main>
+
+<!-- FAHRT -->
+<style>
+#vDrive{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;border:10px solid var(--ok);transition:border-color .3s;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#glass{flex:1;width:100%;display:block}
+#liveBar{display:flex;justify-content:space-around;padding:8px 12px;color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums}
+#liveBar b{color:var(--ink);font-size:20px;display:block;text-align:center}
+#latBar{height:10px;margin:0 20px;background:#0f1719;border-radius:5px;position:relative}
+#latDot{position:absolute;top:-4px;width:18px;height:18px;border-radius:50%;background:var(--blue);left:calc(50% - 9px)}
+#driveMsg{text-align:center;color:var(--warn);min-height:22px;font-size:14px;padding:0 12px}
+#btnStop{margin:10px 16px 14px;min-height:56px;background:#26363a}
+</style>
+<section id="vDrive" class="hidden">
+  <canvas id="glass" aria-label="Wasserglas: zeigt Beschleunigen und Bremsen"></canvas>
+  <div id="driveMsg"></div>
+  <div id="latBar" aria-hidden="true"><div id="latDot"></div></div>
+  <div id="liveBar">
+    <div><b id="lvSpeed">–</b>km/h</div>
+    <div><b id="lvKm">0,0</b>km</div>
+    <div><b id="lvChg">0</b>Wechsel</div>
+    <div><b id="lvTime">0:00</b>Zeit</div>
+  </div>
+  <button id="btnStop">Fahrt beenden</button>
+</section>
+
+<!-- AUSWERTUNG -->
+<style>
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kpi{background:#0f1719;border-radius:12px;padding:12px}
+.kpi .v{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:13px;color:var(--dim)}
+.kpi .c{font-size:13px;margin-top:2px}
+#chart{width:100%;height:200px;display:block}
+.bars .b{display:grid;grid-template-columns:7em minmax(0,1fr) 4.5em;gap:8px;align-items:center;margin:4px 0;font-size:14px}
+.bars .t{height:14px;border-radius:7px;background:var(--water)}
+.bars .t.d1{background:var(--blue)}
+.bars .n{text-align:right;font-variant-numeric:tabular-nums}
+.trip{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);margin:8px 0;font-weight:400}
+.trip .m{font-size:13px;color:var(--dim)}
+</style>
+<main id="vSum" class="hidden">
+  <h1 id="sTitle">Fahrt</h1>
+  <p class="dim" id="sMeta"></p>
+  <div class="card">
+    <div class="kpis" id="sKpis"></div>
+  </div>
+  <div class="card">
+    <p class="small dim">Längsbeschleunigung (oben Gas, unten Bremse), gestrichelt: Schwellen, Punkte: Ereignisse</p>
+    <canvas id="chart"></canvas>
+  </div>
+  <div class="card small dim" id="sHelp">
+    <p><b style="color:var(--ink)">Unruhe</b> – Standardabweichung der Längsbeschleunigung. Niedrig heißt: viel Abstand, vorausschauend, gleichmäßig.</p>
+    <p><b style="color:var(--ink)">Schaukeln</b> – langsame Vor-zurück- und Seitenbewegung (0,1–0,5 Hz). Das ist der Bereich, in dem Kindern am ehesten schlecht wird.</p>
+    <p><b style="color:var(--ink)">Wechsel</b> – wie oft pro km von Gas auf Bremse oder umgekehrt gewechselt wurde.</p>
+    <p><b style="color:var(--ink)">Rucke</b> – kurze Stöße, typisch beim harten Schalten.</p>
+  </div>
+  <div class="row">
+    <button id="btnBack">Zurück</button>
+    <button class="danger" id="btnDel">Fahrt löschen</button>
+  </div>
+  <p class="small" id="delMsg"></p>
+</main>
+
+<script>
+{
+const G = 9.81;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (x, d = 1) => (x == null || !isFinite(x)) ? '–' : x.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+const lp = (prev, x, fc, dt) => prev + (dt / (dt + 1 / (2 * Math.PI * fc))) * (x - prev);
+
+// ---------- Speicher ----------
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const DEF = {names: ['Fahrer 1', 'Fahrer 2'], brake: 0.25, accel: 0.20, lat: 0.25, jerk: 0.8, sound: true, sign: 0, driver: 0};
+const S = Object.assign({}, DEF, load('ff.settings', {}));
+let trips = load('ff.trips', []);
+const saveS = () => save('ff.settings', S);
+const saveTrips = () => save('ff.trips', trips);
+
+// ---------- Startansicht ----------
+function renderStart() {
+  $('drvSeg').innerHTML = S.names.map((n, i) => `<button data-i="${i}" aria-pressed="${S.driver === i}">${esc(n)}</button>`).join('');
+  const routes = [...new Set(trips.map(t => t.route).filter(Boolean))];
+  $('routeList').innerHTML = routes.map(r => `<option value="${esc(r)}">`).join('');
+  const cur = $('cmpRoute').value;
+  $('cmpRoute').innerHTML = `<option value="">Alle Fahrten</option>` + routes.map(r => `<option${r === cur ? ' selected' : ''}>${esc(r)}</option>`).join('');
+  $('n0').value = S.names[0]; $('n1').value = S.names[1];
+  $('tBrake').value = S.brake; $('tAccel').value = S.accel; $('tLat').value = S.lat; $('tJerk').value = S.jerk;
+  $('sound').checked = S.sound;
+  $('signInfo').textContent = S.sign ? 'Fahrtrichtung erkannt.' : 'Fahrtrichtung wird bei der ersten Fahrt per GPS erkannt (Bremsen und Gas richtig zuordnen).';
+  renderCompare(); renderTrips();
+}
+$('drvSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.driver = +b.dataset.i; saveS(); renderStart(); });
+for (const [id, key, i] of [['n0', 'names', 0], ['n1', 'names', 1]])
+  $(id).addEventListener('change', e => { S.names[i] = e.target.value.trim() || DEF.names[i]; saveS(); renderStart(); });
+for (const [id, key] of [['tBrake', 'brake'], ['tAccel', 'accel'], ['tLat', 'lat'], ['tJerk', 'jerk']])
+  $(id).addEventListener('change', e => { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v > 0) S[key] = v; saveS(); renderStart(); });
+$('sound').addEventListener('change', e => { S.sound = e.target.checked; saveS(); });
+$('btnSign').addEventListener('click', () => { S.sign = 0; saveS(); renderStart(); });
+$('cmpRoute').addEventListener('change', renderCompare);
+
+const METRICS = [
+  {k: 'std', l: 'Unruhe', u: 'mg', d: 0},
+  {k: 'sick', l: 'Schaukeln', u: 'mg', d: 0},
+  {k: 'chg', l: 'Wechsel/km', u: '', d: 1},
+  {k: 'jerk10', l: 'Rucke/10 km', u: '', d: 1},
+  {k: 'brake10', l: 'Bremsungen/10 km', u: '', d: 1},
+  {k: 'accel10', l: 'Gas/10 km', u: '', d: 1},
+];
+const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+
+function renderCompare() {
+  const r = $('cmpRoute').value;
+  const list = trips.filter(t => (!r || t.route === r) && t.km >= 0.5);
+  if (!list.length) { $('cmp').innerHTML = `<p class="dim small" style="margin-top:10px">Noch keine Fahrten über 0,5 km.</p>`; return; }
+  const per = [0, 1].map(i => list.filter(t => t.driver === i));
+  $('cmp').innerHTML = `<p class="small dim" style="margin-top:10px">Durchschnitt je Fahrer, weniger ist ruhiger. ${per.map((p, i) => `${esc(S.names[i])}: ${p.length} Fahrten`).join(' · ')}</p>` +
+    METRICS.map(m => {
+      const v = per.map(p => avg(p.map(t => t[m.k]).filter(x => x != null)));
+      const mx = Math.max(...v.filter(x => x != null), 1e-9);
+      return `<p style="margin:12px 0 2px;font-weight:600">${m.l}</p><div class="bars">` +
+        v.map((x, i) => `<div class="b"><span>${esc(S.names[i])}</span><div><div class="t d${i}" style="width:${x == null ? 0 : Math.max(2, x / mx * 100)}%"></div></div><span class="n">${fmt(x, m.d)}</span></div>`).join('') + `</div>`;
+    }).join('');
+}
+
+function renderTrips() {
+  if (!trips.length) { $('trips').innerHTML = `<p class="dim">Noch keine Fahrten.</p>`; return; }
+  $('trips').innerHTML = trips.slice().reverse().map(t => `<button class="trip" data-id="${esc(t.id)}">
+    <span><b>${esc(S.names[t.driver] ?? '?')}</b>${t.route ? ' · ' + esc(t.route) : ''}<br><span class="m">${new Date(t.start).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'})} · ${fmt(t.km)} km</span></span>
+    <span class="m" style="text-align:right">Unruhe ${fmt(t.std, 0)}<br>Schaukeln ${fmt(t.sick, 0)}</span></button>`).join('');
+}
+$('trips').addEventListener('click', e => { const b = e.target.closest('.trip'); if (b) showSummary(trips.find(t => t.id === b.dataset.id)); });
+
+// ---------- Export / Import ----------
+$('btnExport').addEventListener('click', async () => {
+  const blob = new Blob([JSON.stringify({app: 'sanft', v: 1, trips}, null, 0)], {type: 'application/json'});
+  const name = `fahrten-${new Date().toLocaleDateString('sv-SE')}.json`;
+  try {
+    const file = new File([blob], name, {type: 'application/json'});
+    if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: 'Fahrten'}); return; }
+  } catch (err) { if (err && err.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+$('btnImport').addEventListener('click', () => $('fileImport').click());
+$('fileImport').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const have = new Set(trips.map(t => t.id)); let n = 0;
+    for (const t of (data.trips || [])) if (t && t.id && !have.has(t.id)) { trips.push(t); n++; }
+    trips.sort((a, b) => a.start - b.start); saveTrips();
+    $('ioMsg').textContent = `${n} neue Fahrten importiert.`; renderStart();
+  } catch { $('ioMsg').textContent = 'Datei konnte nicht gelesen werden.'; }
+  e.target.value = '';
+});
+
+// ---------- Ton ----------
+let audio = null;
+function beep(freq = 520) {
+  if (!S.sound || !audio) return;
+  try {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.frequency.value = freq; o.type = 'sine';
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.4);
+  } catch {}
+}
+
+// ---------- Fahrt ----------
+let T = null, wake = null, geoId = null, raf = 0;
+
+function newTrip() {
+  return {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), start: Date.now(),
+    driver: S.driver, route: $('route').value.trim(),
+    lastT: null, g: null, unit: 1, f: null, l: null,
+    L: 0, Tr: 0, Lj: 0, L05: 0, L01: 0, T05: 0, T01: 0, hist: [],
+    speed: null, lastFix: 0, lastPos: null, lastV: null, lastVT: 0, accRaw: 0, accRawN: 0,
+    n: 0, s1: 0, s2: 0, bp2: 0, movT: 0, rollT: 0, chg: 0, st: 0,
+    ev: {brake: 0, accel: 0, lat: 0, jerk: 0}, events: [], open: {}, lastJerk: -9,
+    dist: 0, series: [], lastSer: -1, peak: 0, gps: false, gaps: 0,
+    jNow: 0, t0: null,
+  };
+}
+
+function basis(g) {
+  const m = Math.hypot(g.x, g.y, g.z); if (m < 1e-6) return null;
+  const u = {x: g.x / m, y: g.y / m, z: g.z / m};
+  const proj = c => { const d = c.x * u.x + c.y * u.y + c.z * u.z; return {x: c.x - d * u.x, y: c.y - d * u.y, z: c.z - d * u.z}; };
+  // Hochkant/quer in Halterung: Rückseite zeigt nach vorn (−z). Flach liegend: Oberkante nach vorn (+y).
+  const a = proj({x: 0, y: 0, z: -1}), b = proj({x: 0, y: 1, z: 0});
+  let f = Math.hypot(a.x, a.y, a.z) > 0.5 ? a : b;
+  const fm = Math.hypot(f.x, f.y, f.z); f = {x: f.x / fm, y: f.y / fm, z: f.z / fm};
+  const l = {x: u.y * f.z - u.z * f.y, y: u.z * f.x - u.x * f.z, z: u.x * f.y - u.y * f.x};
+  return {f, l};
+}
+
+function openEvent(key, cond, val, t, freq) {
+  const o = T.open[key];
+  if (cond) {
+    if (!o) T.open[key] = {t, peak: val, fired: false};
+    else {
+      if (Math.abs(val) > Math.abs(o.peak)) o.peak = val;
+      if (!o.fired && t - o.t >= 0.3) {
+        o.fired = true; T.ev[key]++; o.ref = {t: t - T.t0, type: key, v: +o.peak.toFixed(3)}; T.events.push(o.ref); beep(freq);
+      }
+      if (o.ref) o.ref.v = +o.peak.toFixed(3);
+    }
+  } else if (o) delete T.open[key];
+}
+
+function onMotion(e) {
+  if (!T) return;
+  const a = e.acceleration, ag = e.accelerationIncludingGravity;
+  if (!a || a.x == null || !ag || ag.x == null) return;
+  const t = e.timeStamp / 1000;
+  if (T.t0 == null) T.t0 = t;
+  const dt = T.lastT == null ? 0.016 : Math.min(Math.max(t - T.lastT, 0.001), 0.2);
+  if (T.lastT != null && t - T.lastT > 1) T.gaps++;
+  T.lastT = t;
+  const gx = ag.x - a.x, gy = ag.y - a.y, gz = ag.z - a.z;
+  if (!T.g) { T.g = {x: gx, y: gy, z: gz}; T.unit = Math.hypot(gx, gy, gz) > 4 ? 1 / G : 1; }
+  else { const k = dt / (dt + 1); T.g.x += k * (gx - T.g.x); T.g.y += k * (gy - T.g.y); T.g.z += k * (gz - T.g.z); }
+  const B = basis(T.g); if (!B) return;
+  const raw = (a.x * B.f.x + a.y * B.f.y + a.z * B.f.z) * T.unit;
+  const lat = (a.x * B.l.x + a.y * B.l.y + a.z * B.l.z) * T.unit;
+  const sign = S.sign || 1;
+  const aL = raw * sign;
+
+  T.accRaw += raw; T.accRawN++;
+  T.L = lp(T.L, aL, 2, dt); T.Tr = lp(T.Tr, lat, 2, dt); T.Lj = lp(T.Lj, aL, 4, dt);
+  T.L05 = lp(T.L05, aL, 0.5, dt); T.L01 = lp(T.L01, aL, 0.1, dt);
+  T.T05 = lp(T.T05, lat, 0.5, dt); T.T01 = lp(T.T01, lat, 0.1, dt);
+
+  T.hist.push([t, T.Lj]); while (T.hist.length > 2 && t - T.hist[1][0] >= 0.1) T.hist.shift();
+  const h0 = T.hist[0]; T.jNow = t - h0[0] > 0.05 ? (T.Lj - h0[1]) / (t - h0[0]) : 0;
+
+  const fixAge = Date.now() - T.lastFix;
+  const moving = T.speed == null || fixAge > 10000 ? T.st !== 0 || T.speed == null || T.speed > 2.8 : T.speed > 2.8;
+  if (moving) {
+    T.n++; T.s1 += T.L; T.s2 += T.L * T.L; T.movT += dt;
+    const bL = T.L05 - T.L01, bT = T.T05 - T.T01; T.bp2 += (bL * bL + bT * bT) * dt;
+    if (Math.abs(T.L) < 0.03) T.rollT += dt;
+    const ns = T.L > 0.05 ? 1 : T.L < -0.05 ? -1 : T.st;
+    if (ns && T.st && ns !== T.st) T.chg++;
+    if (ns) T.st = ns;
+    openEvent('brake', T.L < -S.brake, T.L, t, 440);
+    openEvent('accel', T.L > S.accel, T.L, t, 560);
+    openEvent('lat', Math.abs(T.Tr) > S.lat, T.Tr, t, 640);
+    if (Math.abs(T.jNow) > S.jerk && t - T.lastJerk > 1.5) {
+      T.lastJerk = t; T.ev.jerk++; T.events.push({t: t - T.t0, type: 'jerk', v: +T.jNow.toFixed(2)}); beep(760);
+    }
+  }
+  const lvl = Math.max(T.L < 0 ? -T.L / S.brake : T.L / S.accel, Math.abs(T.Tr) / S.lat, Math.abs(T.jNow) / S.jerk);
+  T.peak = Math.max(T.peak - dt * 0.5, lvl);
+  const ts = Math.floor((t - T.t0) * 2);
+  if (ts !== T.lastSer) { T.lastSer = ts; T.series.push([+(t - T.t0).toFixed(1), +T.L.toFixed(3), +T.Tr.toFixed(3), T.speed == null ? null : +(T.speed * 3.6).toFixed(0)]); }
+}
+
+function onGeo(p) {
+  if (!T) return;
+  const c = p.coords, now = Date.now();
+  T.gps = true;
+  let v = c.speed != null && c.speed >= 0 ? c.speed : null;
+  if (T.lastPos && c.accuracy < 35) {
+    const R = 6371000, toR = Math.PI / 180;
+    const dLat = (c.latitude - T.lastPos.lat) * toR, dLon = (c.longitude - T.lastPos.lon) * toR;
+    const q = Math.sin(dLat / 2) ** 2 + Math.cos(T.lastPos.lat * toR) * Math.cos(c.latitude * toR) * Math.sin(dLon / 2) ** 2;
+    const d = 2 * R * Math.asin(Math.sqrt(q)), dts = (now - T.lastPos.t) / 1000;
+    if (v == null && dts > 0) v = d / dts;
+    if (d > Math.max(3, c.accuracy * 0.3) || (v != null && v > 1.5)) { T.dist += d; T.lastPos = {lat: c.latitude, lon: c.longitude, t: now}; }
+  } else if (c.accuracy < 35) T.lastPos = {lat: c.latitude, lon: c.longitude, t: now};
+  // Fahrtrichtung (Vorzeichen) aus GPS-Tempoänderung lernen
+  if (v != null && T.lastV != null && now - T.lastVT < 3500 && T.accRawN > 10) {
+    const dv = (v - T.lastV) / ((now - T.lastVT) / 1000), mean = T.accRaw / T.accRawN;
+    if (Math.abs(dv) > 0.4) {
+      S.signScore = (S.signScore || 0) + mean * dv; S.signN = (S.signN || 0) + 1;
+      if (!S.sign && S.signN >= 8) { S.sign = S.signScore >= 0 ? 1 : -1; saveS(); }
+    }
+  }
+  T.accRaw = 0; T.accRawN = 0;
+  if (v != null) { T.lastV = v; T.lastVT = now; T.speed = v; }
+  T.lastFix = now;
+}
+
+async function requestWake() { try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (T && document.visibilityState === 'visible') requestWake(); });
+
+$('btnStart').addEventListener('click', async () => {
+  $('startMsg').textContent = '';
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+  if (!window.DeviceMotionEvent) { $('startMsg').textContent = 'Dieses Gerät liefert keine Bewegungsdaten.'; return; }
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const r = await DeviceMotionEvent.requestPermission();
+      if (r !== 'granted') { $('startMsg').textContent = 'Bewegungssensoren nicht erlaubt. In iOS: Einstellungen › Apps › Safari › Bewegung & Ausrichtung.'; return; }
+    } catch { $('startMsg').textContent = 'Bewegungssensoren konnten nicht angefragt werden. Seite über https öffnen.'; return; }
+  }
+  if (!S.signN) { S.signScore = 0; S.signN = 0; }
+  if (!S.sign) { S.signScore = 0; S.signN = 0; }
+  T = newTrip();
+  window.addEventListener('devicemotion', onMotion);
+  if ('geolocation' in navigator) geoId = navigator.geolocation.watchPosition(onGeo, () => { $('driveMsg').textContent = 'Ohne GPS: keine km, Werte gelten für die ganze Zeit.'; }, {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
+  requestWake();
+  $('vStart').classList.add('hidden'); $('vDrive').classList.remove('hidden'); $('driveMsg').textContent = '';
+  window.scrollTo(0, 0); slosh = {a: 0, v: 0}; raf = requestAnimationFrame(drawLive);
+  setTimeout(() => { if (T && T.lastT == null) $('driveMsg').textContent = 'Keine Sensordaten – Berechtigung prüfen.'; }, 3000);
+});
+
+$('btnStop').addEventListener('click', () => {
+  if (!T) return;
+  window.removeEventListener('devicemotion', onMotion);
+  if (geoId != null) navigator.geolocation.clearWatch(geoId);
+  try { wake && wake.release(); } catch {}
+  cancelAnimationFrame(raf);
+  const t = finish(T); T = null;
+  if (t) { trips.push(t); saveTrips(); }
+  $('vDrive').classList.add('hidden');
+  if (t) showSummary(t); else { $('vStart').classList.remove('hidden'); renderStart(); }
+});
+
+function finish(X) {
+  if (X.n < 30) return null;
+  const km = X.dist / 1000, mean = X.s1 / X.n;
+  const per10 = c => km >= 0.5 ? c / km * 10 : null;
+  return {
+    id: X.id, start: X.start, driver: X.driver, route: X.route,
+    dur: Math.round(X.lastT - X.t0), mov: Math.round(X.movT), km: +km.toFixed(2), gps: X.gps,
+    std: Math.sqrt(Math.max(0, X.s2 / X.n - mean * mean)) * 1000,
+    sick: Math.sqrt(X.bp2 / Math.max(X.movT, 1)) * 1000,
+    chg: km >= 0.5 ? X.chg / km : null, roll: X.movT ? X.rollT / X.movT * 100 : null,
+    brake10: per10(X.ev.brake), accel10: per10(X.ev.accel), lat10: per10(X.ev.lat), jerk10: per10(X.ev.jerk),
+    ev: X.ev, events: X.events, series: X.series, signKnown: !!S.sign,
+    th: {brake: S.brake, accel: S.accel, lat: S.lat, jerk: S.jerk},
+  };
+}
+
+// ---------- Live-Anzeige: Wasserglas ----------
+let slosh = {a: 0, v: 0}, lastDraw = 0;
+function drawLive(ts) {
+  raf = requestAnimationFrame(drawLive);
+  if (!T) return;
+  const dt = Math.min((ts - (lastDraw || ts)) / 1000, 0.05); lastDraw = ts;
+  const cv = $('glass'), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  // Feder-Dämpfer: Wasser schwappt beim Bremsen nach vorn (rechts), beim Gas nach hinten
+  const target = Math.atan(-T.L * 2.2);
+  slosh.v += ((target - slosh.a) * 40 - slosh.v * 5) * dt; slosh.a += slosh.v * dt;
+  const gw = Math.min(W * 0.55, H * 0.5), gh = gw * 1.25, cx = W / 2, top = (H - gh) / 2, bot = top + gh;
+  const tw = gw / 2, bw = gw * 0.38;
+  const level = top + gh * 0.4, slope = Math.tan(slosh.a);
+  const xAt = (y, s) => cx + s * (bw + (tw - bw) * (bot - y) / gh);
+  // Wasser
+  c.save(); c.beginPath(); c.moveTo(xAt(top, -1), top); c.lineTo(xAt(top, 1), top); c.lineTo(xAt(bot, 1), bot); c.lineTo(xAt(bot, -1), bot); c.closePath(); c.clip();
+  c.fillStyle = '#3cc6c0'; c.globalAlpha = 0.85; c.beginPath();
+  c.moveTo(cx - tw - 20, level - slope * (-tw - 20)); c.lineTo(cx + tw + 20, level - slope * (tw + 20));
+  c.lineTo(cx + tw + 20, bot + 5); c.lineTo(cx - tw - 20, bot + 5); c.closePath(); c.fill(); c.restore();
+  // Glas
+  c.globalAlpha = 1; c.strokeStyle = '#cfe0e0'; c.lineWidth = 4; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(xAt(top, -1), top); c.lineTo(xAt(bot, -1), bot); c.lineTo(xAt(bot, 1), bot); c.lineTo(xAt(top, 1), top); c.stroke();
+  // Überschwappen
+  const spill = Math.abs(slope) * tw > gh * 0.4;
+  if (spill) { c.fillStyle = '#3cc6c0'; for (let i = 0; i < 6; i++) { const s = slope > 0 ? 1 : -1; c.beginPath(); c.arc(xAt(top, s) + s * (10 + i * 9), top + i * 7 + 6, 4, 0, 7); c.fill(); } }
+  c.fillStyle = '#93a3a6'; c.font = '14px -apple-system,system-ui,sans-serif'; c.textAlign = 'center';
+  c.fillText('Fahrtrichtung →', cx, bot + 26);
+  // Rahmenfarbe und Werte
+  const col = T.peak >= 1 ? 'var(--bad)' : T.peak >= 0.6 ? 'var(--warn)' : 'var(--ok)';
+  $('vDrive').style.borderColor = col;
+  $('latDot').style.left = `calc(${50 + Math.max(-1, Math.min(1, T.Tr / (S.lat * 1.5))) * 45}% - 9px)`;
+  $('lvSpeed').textContent = T.speed == null ? '–' : Math.round(T.speed * 3.6);
+  $('lvKm').textContent = fmt(T.dist / 1000);
+  $('lvChg').textContent = T.chg;
+  const s = T.t0 == null ? 0 : Math.max(0, Math.round(T.lastT - T.t0));
+  $('lvTime').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// ---------- Auswertung ----------
+let shown = null;
+function showSummary(t) {
+  if (!t) return;
+  shown = t; $('delMsg').textContent = ''; $('btnDel').dataset.armed = '';
+  $('btnDel').textContent = 'Fahrt löschen';
+  $('vStart').classList.add('hidden'); $('vSum').classList.remove('hidden'); window.scrollTo(0, 0);
+  $('sTitle').textContent = `${S.names[t.driver] ?? 'Fahrt'}${t.route ? ' · ' + t.route : ''}`;
+  const mm = Math.round(t.dur / 60);
+  $('sMeta').textContent = `${new Date(t.start).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'})} · ${fmt(t.km)} km · ${mm} min` + (t.gps ? '' : ' · ohne GPS') + (t.signKnown ? '' : ' · Fahrtrichtung noch nicht sicher erkannt');
+  const ref = trips.filter(x => x.id !== t.id && x.driver === t.driver && (!t.route || x.route === t.route) && x.km >= 0.5);
+  $('sKpis').innerHTML = [...METRICS, {k: 'roll', l: 'Rollanteil', u: '%', d: 0, up: true}].map(m => {
+    const v = t[m.k], r = avg(ref.map(x => x[m.k]).filter(x => x != null));
+    let cmp = '';
+    if (v != null && r != null && r > 0) {
+      const p = (v - r) / r * 100, better = m.up ? p > 0 : p < 0;
+      cmp = `<div class="c" style="color:${Math.abs(p) < 5 ? 'var(--dim)' : better ? 'var(--ok)' : 'var(--bad)'}">${p > 0 ? '+' : ''}${fmt(p, 0)} % ggü. Ø</div>`;
+    }
+    return `<div class="kpi"><div class="v">${fmt(v, m.d)}<span class="small dim"> ${m.u}</span></div><div class="l">${m.l}</div>${cmp}</div>`;
+  }).join('');
+  drawChart(t);
+}
+function drawChart(t) {
+  const cv = $('chart'), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const s = t.series || []; if (s.length < 2) return;
+  const T1 = s[s.length - 1][0] || 1, lim = Math.max(0.4, ...s.map(p => Math.abs(p[1])));
+  const X = x => x / T1 * W, Y = y => H / 2 - y / lim * (H / 2 - 6);
+  c.strokeStyle = '#2a3539'; c.beginPath(); c.moveTo(0, Y(0)); c.lineTo(W, Y(0)); c.stroke();
+  c.setLineDash([5, 5]); c.strokeStyle = '#93a3a6';
+  for (const y of [t.th.accel, -t.th.brake]) { c.beginPath(); c.moveTo(0, Y(y)); c.lineTo(W, Y(y)); c.stroke(); }
+  c.setLineDash([]); c.strokeStyle = '#3cc6c0'; c.lineWidth = 1.5; c.beginPath();
+  s.forEach((p, i) => i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1]))); c.stroke();
+  const col = {brake: '#ef5b4c', accel: '#f2c14e', lat: '#7aa7ff', jerk: '#ffffff'};
+  for (const e of t.events || []) { c.fillStyle = col[e.type]; c.beginPath(); c.arc(X(e.t), e.type === 'brake' || e.type === 'accel' ? Y(e.v) : 8, 4, 0, 7); c.fill(); }
+}
+$('btnBack').addEventListener('click', () => { $('vSum').classList.add('hidden'); $('vStart').classList.remove('hidden'); renderStart(); });
+$('btnDel').addEventListener('click', () => {
+  const b = $('btnDel');
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Wirklich löschen?'; return; }
+  trips = trips.filter(x => x.id !== shown.id); saveTrips();
+  $('btnBack').click();
+});
+addEventListener('resize', () => { if (!$('vSum').classList.contains('hidden') && shown) drawChart(shown); });
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+renderStart();
+window.__sanft = {get T() { return T; }, S, get trips() { return trips; }};
+}
+</script>
+</body>
+</html>
